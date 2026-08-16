@@ -789,8 +789,8 @@ class MYADDON_OT_control_character(bpy.types.Operator):
 
     def modal(self, context, event):
         rig = context.active_object
-        if rig is None or not (rig.name == "PlayerRig" or rig.name == "RobotRig"):
-            self.report({'WARNING'}, "操作対象のPlayerRigまたはRobotRigが選択されていません")
+        if rig is None or rig.type != 'ARMATURE' or "Spine" not in rig.data.bones:
+            self.report({'WARNING'}, "操作対象のアーマチュア（Spineボーンを保持）が選択されていません")
             return self.cancel(context)
 
         if event.type == 'W' or event.type == 'UP_ARROW':
@@ -855,8 +855,8 @@ class MYADDON_OT_control_character(bpy.types.Operator):
 
     def execute(self, context):
         rig = context.active_object
-        if rig is None or not (rig.name == "PlayerRig" or rig.name == "RobotRig"):
-            self.report({'WARNING'}, "PlayerRigまたはRobotRigが選択されていません。選択した状態で実行してください。")
+        if rig is None or rig.type != 'ARMATURE' or "Spine" not in rig.data.bones:
+            self.report({'WARNING'}, "Spineボーンを持つアーマチュアを選択した状態で実行してください。")
             return {'CANCELLED'}
 
         wm = context.window_manager
@@ -880,8 +880,8 @@ class MYADDON_OT_control_character(bpy.types.Operator):
 
 class MYADDON_OT_create_robot_character(bpy.types.Operator):
     bl_idname = "myaddon.myaddon_ot_create_robot_character"
-    bl_label = "走るメカロボットの追加"
-    bl_description = "画像そっくりのSFロボットを自動モデリングし、ボーンを入れて走るアニメーションを適用します"
+    bl_label = "工業用メカロボットの追加"
+    bl_description = "分割装甲と油圧機構を持つメカを作成し、ボーンとループ歩行アニメーションを設定します"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
@@ -890,284 +890,648 @@ class MYADDON_OT_create_robot_character(bpy.types.Operator):
             if active_obj.mode != 'OBJECT':
                 bpy.ops.object.mode_set(mode='OBJECT')
 
-        cursor_loc = context.scene.cursor.location
+        cursor_loc = context.scene.cursor.location.copy()
 
         try:
-            # --- 1. 頭部 (Head with Visor & Pipes) ---
-            bpy.ops.mesh.primitive_uv_sphere_add(radius=0.45, location=(0, 0, 1.45))
-            head_obj = context.active_object
-            head_obj.name = "Bot_Head"
-            head_obj.scale = (0.9, 1.1, 1.0)
-            bpy.ops.object.transform_apply(scale=True)
-            
-            bpy.ops.mesh.primitive_cylinder_add(radius=0.1, depth=0.6, location=(0, -0.32, 1.45))
-            visor = context.active_object
-            visor.name = "Bot_Visor"
-            visor.rotation_euler = (0, 1.57, 0)
-            bpy.ops.object.transform_apply(rotation=True)
-            
-            bpy.ops.mesh.primitive_cylinder_add(radius=0.04, depth=0.5, location=(0.12, 0.25, 1.35))
-            pipe1 = context.active_object
-            pipe1.name = "Bot_Pipe1"
-            pipe1.rotation_euler = (0.5, 0, 0)
-            bpy.ops.object.transform_apply(rotation=True)
-            
-            bpy.ops.mesh.primitive_cylinder_add(radius=0.04, depth=0.5, location=(-0.12, 0.25, 1.35))
-            pipe2 = context.active_object
-            pipe2.name = "Bot_Pipe2"
-            pipe2.rotation_euler = (0.5, 0, 0)
-            bpy.ops.object.transform_apply(rotation=True)
+            parts = []
 
-            # --- 2. 胴体 (Heavy Torso with Armor Plate) ---
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 0.85))
-            body_obj = context.active_object
-            body_obj.name = "Bot_Body"
-            
-            bev = body_obj.modifiers.new(name="Bevel", type='BEVEL')
-            bev.width = 0.08
-            
-            tap = body_obj.modifiers.new(name="Taper", type='SIMPLE_DEFORM')
-            tap.deform_method = 'TAPER'
-            tap.deform_axis = 'Z'
-            tap.factor = -0.35
-            
-            body_obj.scale = (0.45, 0.38, 0.48)
-            bpy.ops.object.modifier_apply(modifier="Bevel")
-            bpy.ops.object.modifier_apply(modifier="Taper")
-            bpy.ops.object.transform_apply(scale=True)
-            
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.22, 0.95))
-            armor = context.active_object
-            armor.name = "Bot_Armor"
-            tap = armor.modifiers.new(name="Taper", type='SIMPLE_DEFORM')
-            tap.deform_method = 'TAPER'
-            tap.deform_axis = 'Z'
-            tap.factor = -0.6
-            armor.scale = (0.28, 0.15, 0.35)
-            bpy.ops.object.modifier_apply(modifier="Taper")
-            bpy.ops.object.transform_apply(scale=True)
+            def get_material(name, color, metallic, roughness):
+                material = bpy.data.materials.get(name)
+                if material is None:
+                    material = bpy.data.materials.new(name=name)
+                material.diffuse_color = color
+                material.metallic = metallic
+                material.roughness = roughness
+                return material
 
-            # --- 3. 肩アーマー (Shoulder Armor) ---
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.35, 0, 1.15))
-            sh_l = context.active_object
-            sh_l.name = "Bot_Shoulder_L"
-            bev = sh_l.modifiers.new(name="Bevel", type='BEVEL')
-            bev.width = 0.15
-            bev.segments = 2
-            sh_l.scale = (0.25, 0.28, 0.25)
-            bpy.ops.object.modifier_apply(modifier="Bevel")
-            bpy.ops.object.transform_apply(scale=True)
-            
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-0.35, 0, 1.15))
-            sh_r = context.active_object
-            sh_r.name = "Bot_Shoulder_R"
-            bev = sh_r.modifiers.new(name="Bevel", type='BEVEL')
-            bev.width = 0.15
-            bev.segments = 2
-            sh_r.scale = (0.25, 0.28, 0.25)
-            bpy.ops.object.modifier_apply(modifier="Bevel")
-            bpy.ops.object.transform_apply(scale=True)
+            armor_material = get_material(
+                "IW_Armor_Ivory",
+                (0.42, 0.46, 0.48, 1.0),
+                0.72,
+                0.28
+            )
+            edge_material = get_material(
+                "IW_Armor_Dark",
+                (0.055, 0.065, 0.075, 1.0),
+                0.88,
+                0.2
+            )
+            joint_material = get_material(
+                "IW_Joint_Steel",
+                (0.13, 0.15, 0.17, 1.0),
+                0.95,
+                0.16
+            )
+            accent_material = get_material(
+                "IW_Visor_Cyan",
+                (0.02, 0.32, 0.42, 1.0),
+                0.45,
+                0.12
+            )
 
-            # --- 4. 腕 (Arm Pieces) ---
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.58, 0, 1.0))
-            arm_l = context.active_object
-            arm_l.name = "Bot_Arm_L"
-            arm_l.scale = (0.16, 0.16, 0.4)
-            bpy.ops.object.transform_apply(scale=True)
-            
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-0.58, 0, 1.0))
-            arm_r = context.active_object
-            arm_r.name = "Bot_Arm_R"
-            arm_r.scale = (0.16, 0.16, 0.4)
-            bpy.ops.object.transform_apply(scale=True)
+            def to_world(local_location):
+                return (
+                    cursor_loc.x + local_location[0],
+                    cursor_loc.y + local_location[1],
+                    cursor_loc.z + local_location[2]
+                )
 
-            # --- 5. 太い脚 (Thick Legs with Piston & Anchor) ---
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.18, 0, 0.48))
-            leg_l_1 = context.active_object
-            leg_l_1.name = "Bot_Leg_L1"
-            leg_l_1.scale = (0.18, 0.18, 0.3)
-            bpy.ops.object.transform_apply(scale=True)
-            
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.18, 0, 0.18))
-            leg_l_2 = context.active_object
-            leg_l_2.name = "Bot_Leg_L2"
-            leg_l_2.scale = (0.15, 0.15, 0.3)
-            bpy.ops.object.transform_apply(scale=True)
-            
-            bpy.ops.mesh.primitive_cylinder_add(radius=0.04, depth=0.3, location=(0.18, 0.15, 0.18))
-            piston_l = context.active_object
-            piston_l.name = "Bot_Piston_L"
-            bpy.ops.object.transform_apply(scale=True)
+            def set_material(obj, material):
+                if obj.data is not None:
+                    if len(obj.data.materials) == 0:
+                        obj.data.materials.append(material)
+                    else:
+                        obj.data.materials[0] = material
 
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-0.18, 0, 0.48))
-            leg_r_1 = context.active_object
-            leg_r_1.name = "Bot_Leg_R1"
-            leg_r_1.scale = (0.18, 0.18, 0.3)
-            bpy.ops.object.transform_apply(scale=True)
-            
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-0.18, 0, 0.18))
-            leg_r_2 = context.active_object
-            leg_r_2.name = "Bot_Leg_R2"
-            leg_r_2.scale = (0.15, 0.15, 0.3)
-            bpy.ops.object.transform_apply(scale=True)
-            
-            bpy.ops.mesh.primitive_cylinder_add(radius=0.04, depth=0.3, location=(-0.18, 0.15, 0.18))
-            piston_r = context.active_object
-            piston_r.name = "Bot_Piston_R"
-            bpy.ops.object.transform_apply(scale=True)
+            def remember_part(obj, bone_name):
+                parts.append((obj, bone_name))
+                return obj
 
-            # --- 6. 足首とアンカーピン (Feet with anchor pin) ---
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.18, -0.06, 0.05))
-            foot_l = context.active_object
-            foot_l.name = "Bot_Foot_L"
-            foot_l.scale = (0.18, 0.26, 0.1)
-            bpy.ops.object.transform_apply(scale=True)
-            
-            bpy.ops.mesh.primitive_cylinder_add(radius=0.03, depth=0.25, location=(0.18, 0.08, 0.12))
-            pin_l = context.active_object
-            pin_l.name = "Bot_Pin_L"
-            bpy.ops.object.transform_apply(scale=True)
+            def add_box(name, location, dimensions, rotation, material, bone_name, bevel_width):
+                bpy.ops.mesh.primitive_cube_add(
+                    size=1.0,
+                    location=to_world(location),
+                    rotation=rotation
+                )
+                obj = context.active_object
+                obj.name = name
+                obj.dimensions = dimensions
+                bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+                if bevel_width > 0.0:
+                    bevel = obj.modifiers.new(name="EdgeBevel", type='BEVEL')
+                    bevel.width = bevel_width
+                    bevel.segments = 2
+                set_material(obj, material)
+                return remember_part(obj, bone_name)
 
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-0.18, -0.06, 0.05))
-            foot_r = context.active_object
-            foot_r.name = "Bot_Foot_R"
-            foot_r.scale = (0.18, 0.26, 0.1)
-            bpy.ops.object.transform_apply(scale=True)
-            
-            bpy.ops.mesh.primitive_cylinder_add(radius=0.03, depth=0.25, location=(-0.18, 0.08, 0.12))
-            pin_r = context.active_object
-            pin_r.name = "Bot_Pin_R"
-            bpy.ops.object.transform_apply(scale=True)
+            def add_joint(name, location, dimensions, material, bone_name):
+                bpy.ops.mesh.primitive_ico_sphere_add(
+                    subdivisions=2,
+                    radius=1.0,
+                    location=to_world(location)
+                )
+                obj = context.active_object
+                obj.name = name
+                obj.scale = dimensions
+                bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+                for polygon in obj.data.polygons:
+                    polygon.use_smooth = True
+                set_material(obj, material)
+                return remember_part(obj, bone_name)
 
-            # すべて結合
+            def add_strut(name, start, end, radius, material, bone_name, vertices):
+                start_vector = mathutils.Vector(to_world(start))
+                end_vector = mathutils.Vector(to_world(end))
+                direction = end_vector - start_vector
+                length = direction.length
+                midpoint = (start_vector + end_vector) * 0.5
+                bpy.ops.mesh.primitive_cylinder_add(
+                    vertices=vertices,
+                    radius=radius,
+                    depth=length,
+                    location=midpoint
+                )
+                obj = context.active_object
+                obj.name = name
+                obj.rotation_mode = 'QUATERNION'
+                obj.rotation_quaternion = direction.to_track_quat('Z', 'Y')
+                bevel = obj.modifiers.new(name="EdgeBevel", type='BEVEL')
+                bevel.width = radius * 0.16
+                bevel.segments = 2
+                set_material(obj, material)
+                return remember_part(obj, bone_name)
+
+            def add_tube(name, points, radius, material, bone_name):
+                curve_data = bpy.data.curves.new(name + "Data", type='CURVE')
+                curve_data.dimensions = '3D'
+                curve_data.resolution_u = 2
+                curve_data.bevel_depth = radius
+                curve_data.bevel_resolution = 2
+                spline = curve_data.splines.new(type='BEZIER')
+                spline.bezier_points.add(len(points) - 1)
+                point_index = 0
+                for point in points:
+                    bezier_point = spline.bezier_points[point_index]
+                    bezier_point.co = point
+                    bezier_point.handle_left_type = 'AUTO'
+                    bezier_point.handle_right_type = 'AUTO'
+                    point_index += 1
+                obj = bpy.data.objects.new(name, curve_data)
+                context.collection.objects.link(obj)
+                obj.location = cursor_loc
+                set_material(obj, material)
+                return remember_part(obj, bone_name)
+
+            # 歩行用の階層リグ。装甲は変形させず、各ボーンへ剛体として固定する。
+            armature_data = bpy.data.armatures.new("IndustrialWalkerArmatureData")
+            rig_obj = bpy.data.objects.new("IndustrialWalkerRig", armature_data)
+            context.collection.objects.link(rig_obj)
+            rig_obj.location = cursor_loc
+            rig_obj.show_in_front = True
+            rig_obj.data.display_type = 'BBONE'
+            rig_obj["type"] = "IndustrialWalkerRobot"
+            rig_obj["animation"] = "Walk"
+            rig_obj["walk_cycle_frames"] = 32
+
+            context.view_layer.objects.active = rig_obj
+            rig_obj.select_set(True)
+            bpy.ops.object.mode_set(mode='EDIT')
+
+            root = armature_data.edit_bones.new("Root")
+            root.head = (0.0, 0.0, 0.0)
+            root.tail = (0.0, 0.0, 0.35)
+
+            pelvis = armature_data.edit_bones.new("Pelvis")
+            pelvis.head = (0.0, 0.0, 1.78)
+            pelvis.tail = (0.0, 0.0, 2.18)
+            pelvis.parent = root
+
+            spine = armature_data.edit_bones.new("Spine")
+            spine.head = (0.0, 0.0, 2.08)
+            spine.tail = (0.0, 0.0, 2.72)
+            spine.parent = pelvis
+
+            chest = armature_data.edit_bones.new("Chest")
+            chest.head = (0.0, 0.0, 2.58)
+            chest.tail = (0.0, 0.0, 3.2)
+            chest.parent = spine
+
+            neck = armature_data.edit_bones.new("Neck")
+            neck.head = (0.0, 0.0, 3.15)
+            neck.tail = (0.0, 0.0, 3.4)
+            neck.parent = chest
+
+            head = armature_data.edit_bones.new("Head")
+            head.head = (0.0, 0.0, 3.35)
+            head.tail = (0.0, 0.0, 3.95)
+            head.parent = neck
+
+            for side_value in (1.0, -1.0):
+                side_name = "L"
+                if side_value < 0.0:
+                    side_name = "R"
+
+                upper_arm = armature_data.edit_bones.new("UpperArm." + side_name)
+                upper_arm.head = (0.5 * side_value, 0.0, 3.05)
+                upper_arm.tail = (0.8 * side_value, 0.0, 2.56)
+                upper_arm.parent = chest
+
+                forearm = armature_data.edit_bones.new("Forearm." + side_name)
+                forearm.head = upper_arm.tail
+                forearm.tail = (0.83 * side_value, 0.0, 1.92)
+                forearm.parent = upper_arm
+
+                hand = armature_data.edit_bones.new("Hand." + side_name)
+                hand.head = forearm.tail
+                hand.tail = (0.83 * side_value, -0.02, 1.58)
+                hand.parent = forearm
+
+                thigh = armature_data.edit_bones.new("Thigh." + side_name)
+                thigh.head = (0.3 * side_value, 0.0, 2.02)
+                thigh.tail = (0.32 * side_value, 0.0, 1.22)
+                thigh.parent = pelvis
+
+                shin = armature_data.edit_bones.new("Shin." + side_name)
+                shin.head = thigh.tail
+                shin.tail = (0.32 * side_value, 0.0, 0.42)
+                shin.parent = thigh
+
+                foot = armature_data.edit_bones.new("Foot." + side_name)
+                foot.head = shin.tail
+                foot.tail = (0.32 * side_value, -0.5, 0.18)
+                foot.parent = shin
+
+            bpy.ops.object.mode_set(mode='OBJECT')
+
+            # 胴体と腰部。
+            add_box("IW_PelvisCore", (0.0, 0.03, 2.02), (0.7, 0.43, 0.34), (0.0, 0.0, 0.0), edge_material, "Pelvis", 0.07)
+            add_box("IW_PelvisFront", (0.0, -0.22, 2.04), (0.42, 0.16, 0.28), (0.0, 0.0, 0.0), armor_material, "Pelvis", 0.045)
+            add_box("IW_WaistRing", (0.0, 0.0, 2.27), (0.56, 0.36, 0.16), (0.0, 0.0, 0.0), joint_material, "Spine", 0.045)
+            add_box("IW_AbdomenLower", (0.0, -0.03, 2.42), (0.5, 0.34, 0.17), (0.0, 0.0, 0.0), edge_material, "Spine", 0.04)
+            add_box("IW_AbdomenMiddle", (0.0, -0.04, 2.56), (0.56, 0.36, 0.16), (0.0, 0.0, 0.0), edge_material, "Spine", 0.04)
+            add_box("IW_AbdomenUpper", (0.0, -0.05, 2.7), (0.64, 0.38, 0.16), (0.0, 0.0, 0.0), joint_material, "Spine", 0.04)
+            add_box("IW_ChestCore", (0.0, 0.02, 2.94), (0.92, 0.52, 0.62), (0.0, 0.0, 0.0), edge_material, "Chest", 0.085)
+            add_box("IW_ChestPlateL", (0.25, -0.27, 3.0), (0.46, 0.18, 0.45), (0.02, -0.08, -0.1), armor_material, "Chest", 0.055)
+            add_box("IW_ChestPlateR", (-0.25, -0.27, 3.0), (0.46, 0.18, 0.45), (0.02, 0.08, 0.1), armor_material, "Chest", 0.055)
+            add_box("IW_Sternum", (0.0, -0.39, 2.91), (0.2, 0.13, 0.52), (0.0, 0.0, 0.0), joint_material, "Chest", 0.035)
+            add_box("IW_BackPack", (0.0, 0.36, 2.95), (0.68, 0.3, 0.62), (0.0, 0.0, 0.0), edge_material, "Chest", 0.065)
+            add_box("IW_BackVentL", (0.23, 0.55, 2.9), (0.18, 0.12, 0.38), (0.0, 0.0, 0.0), joint_material, "Chest", 0.025)
+            add_box("IW_BackVentR", (-0.23, 0.55, 2.9), (0.18, 0.12, 0.38), (0.0, 0.0, 0.0), joint_material, "Chest", 0.025)
+            add_strut("IW_NeckJoint", (0.0, 0.0, 3.17), (0.0, 0.0, 3.41), 0.13, joint_material, "Neck", 16)
+
+            # 参考画像の背面U字配管と首回りのケーブル。
+            add_tube("IW_BackPipeL", [(0.25, 0.42, 2.8), (0.38, 0.47, 3.35), (0.3, 0.39, 3.9), (0.15, 0.3, 3.58)], 0.055, armor_material, "Chest")
+            add_tube("IW_BackPipeR", [(-0.25, 0.42, 2.8), (-0.38, 0.47, 3.35), (-0.3, 0.39, 3.9), (-0.15, 0.3, 3.58)], 0.055, armor_material, "Chest")
+            add_tube("IW_NeckCableL", [(0.18, 0.28, 3.14), (0.28, 0.18, 3.34), (0.22, 0.05, 3.48)], 0.035, joint_material, "Neck")
+            add_tube("IW_NeckCableR", [(-0.18, 0.28, 3.14), (-0.28, 0.18, 3.34), (-0.22, 0.05, 3.48)], 0.035, joint_material, "Neck")
+
+            # ヘルメット、バイザー、顎部センサー。
+            add_joint("IW_Helmet", (0.0, 0.0, 3.62), (0.41, 0.35, 0.46), armor_material, "Head")
+            add_box("IW_FaceGuard", (0.0, -0.31, 3.58), (0.58, 0.16, 0.28), (-0.08, 0.0, 0.0), edge_material, "Head", 0.055)
+            add_box("IW_Visor", (0.0, -0.405, 3.64), (0.44, 0.045, 0.075), (-0.08, 0.0, 0.0), accent_material, "Head", 0.018)
+            add_box("IW_Jaw", (0.0, -0.24, 3.37), (0.4, 0.18, 0.16), (0.08, 0.0, 0.0), joint_material, "Head", 0.035)
+            add_box("IW_Crest", (0.0, 0.0, 4.03), (0.13, 0.25, 0.28), (0.12, 0.0, 0.0), armor_material, "Head", 0.035)
+            add_box("IW_HeadSensorL", (0.38, -0.02, 3.62), (0.13, 0.24, 0.24), (0.0, 0.0, 0.0), edge_material, "Head", 0.035)
+            add_box("IW_HeadSensorR", (-0.38, -0.02, 3.62), (0.13, 0.24, 0.24), (0.0, 0.0, 0.0), edge_material, "Head", 0.035)
+
+            # 左右対称の腕・脚。符号だけを変えて同じ密度で生成する。
+            for side_value in (1.0, -1.0):
+                side_name = "L"
+                if side_value < 0.0:
+                    side_name = "R"
+                suffix = "_" + side_name
+                upper_arm_bone = "UpperArm." + side_name
+                forearm_bone = "Forearm." + side_name
+                hand_bone = "Hand." + side_name
+                thigh_bone = "Thigh." + side_name
+                shin_bone = "Shin." + side_name
+                foot_bone = "Foot." + side_name
+
+                shoulder_rotation = (0.0, side_value * 0.14, side_value * 0.09)
+                add_joint("IW_ShoulderJoint" + suffix, (0.54 * side_value, 0.0, 3.05), (0.2, 0.2, 0.2), joint_material, upper_arm_bone)
+                add_box("IW_ShoulderArmor" + suffix, (0.72 * side_value, -0.01, 3.08), (0.48, 0.56, 0.36), shoulder_rotation, armor_material, upper_arm_bone, 0.075)
+                add_box("IW_ShoulderCap" + suffix, (0.83 * side_value, -0.06, 3.2), (0.32, 0.46, 0.18), shoulder_rotation, edge_material, upper_arm_bone, 0.045)
+                add_strut("IW_UpperArmStrut" + suffix, (0.65 * side_value, 0.0, 2.93), (0.8 * side_value, 0.0, 2.52), 0.075, joint_material, upper_arm_bone, 12)
+                add_box("IW_UpperArmArmor" + suffix, (0.79 * side_value, -0.03, 2.69), (0.3, 0.34, 0.48), (0.0, 0.0, side_value * 0.04), armor_material, upper_arm_bone, 0.055)
+
+                add_joint("IW_ElbowJoint" + suffix, (0.81 * side_value, 0.0, 2.46), (0.16, 0.18, 0.16), joint_material, forearm_bone)
+                add_strut("IW_ElbowAxle" + suffix, (0.68 * side_value, 0.0, 2.46), (0.94 * side_value, 0.0, 2.46), 0.08, edge_material, forearm_bone, 16)
+                add_box("IW_ElbowGuard" + suffix, (0.81 * side_value, -0.19, 2.44), (0.24, 0.18, 0.24), (0.0, 0.0, 0.0), armor_material, forearm_bone, 0.04)
+                add_strut("IW_ForearmRailA" + suffix, (0.75 * side_value, 0.02, 2.37), (0.77 * side_value, 0.02, 1.91), 0.045, joint_material, forearm_bone, 10)
+                add_strut("IW_ForearmRailB" + suffix, (0.87 * side_value, 0.02, 2.37), (0.89 * side_value, 0.02, 1.91), 0.045, joint_material, forearm_bone, 10)
+                add_box("IW_ForearmArmor" + suffix, (0.82 * side_value, -0.08, 2.14), (0.29, 0.31, 0.46), (0.0, 0.0, 0.0), armor_material, forearm_bone, 0.05)
+                add_tube("IW_ArmHose" + suffix, [(0.79 * side_value, 0.16, 2.42), (0.95 * side_value, 0.18, 2.2), (0.87 * side_value, 0.15, 1.94)], 0.028, joint_material, forearm_bone)
+
+                add_joint("IW_Wrist" + suffix, (0.83 * side_value, 0.0, 1.86), (0.12, 0.12, 0.12), joint_material, hand_bone)
+                add_box("IW_Palm" + suffix, (0.83 * side_value, -0.03, 1.7), (0.24, 0.18, 0.26), (0.0, 0.0, 0.0), edge_material, hand_bone, 0.04)
+                for finger_index in range(3):
+                    finger_offset = (finger_index - 1) * 0.075
+                    finger_x = 0.83 * side_value + finger_offset
+                    add_box("IW_Finger" + suffix + "_" + str(finger_index), (finger_x, -0.04, 1.51), (0.045, 0.08, 0.2), (0.08, 0.0, 0.0), joint_material, hand_bone, 0.015)
+
+                add_joint("IW_HipJoint" + suffix, (0.3 * side_value, 0.0, 2.0), (0.2, 0.2, 0.2), joint_material, thigh_bone)
+                add_box("IW_HipSkirt" + suffix, (0.41 * side_value, -0.02, 1.94), (0.34, 0.48, 0.34), (0.0, side_value * 0.08, side_value * 0.04), armor_material, thigh_bone, 0.06)
+                add_strut("IW_ThighFrame" + suffix, (0.3 * side_value, 0.0, 1.91), (0.32 * side_value, 0.0, 1.24), 0.09, joint_material, thigh_bone, 12)
+                add_box("IW_ThighArmor" + suffix, (0.32 * side_value, -0.12, 1.61), (0.4, 0.31, 0.62), (0.0, 0.0, 0.0), armor_material, thigh_bone, 0.065)
+                add_box("IW_ThighSidePlate" + suffix, (0.5 * side_value, 0.02, 1.58), (0.17, 0.36, 0.46), (0.0, side_value * 0.08, 0.0), edge_material, thigh_bone, 0.04)
+
+                add_joint("IW_KneeJoint" + suffix, (0.32 * side_value, 0.0, 1.21), (0.18, 0.2, 0.18), joint_material, shin_bone)
+                add_strut("IW_KneeAxle" + suffix, (0.18 * side_value, 0.0, 1.21), (0.46 * side_value, 0.0, 1.21), 0.085, edge_material, shin_bone, 16)
+                add_box("IW_KneeCap" + suffix, (0.32 * side_value, -0.22, 1.2), (0.29, 0.2, 0.3), (-0.08, 0.0, 0.0), armor_material, shin_bone, 0.045)
+                add_strut("IW_ShinRailA" + suffix, (0.25 * side_value, 0.0, 1.1), (0.25 * side_value, 0.0, 0.46), 0.055, joint_material, shin_bone, 10)
+                add_strut("IW_ShinRailB" + suffix, (0.39 * side_value, 0.0, 1.1), (0.39 * side_value, 0.0, 0.46), 0.055, joint_material, shin_bone, 10)
+                add_box("IW_ShinArmor" + suffix, (0.32 * side_value, -0.12, 0.79), (0.34, 0.29, 0.55), (0.0, 0.0, 0.0), armor_material, shin_bone, 0.055)
+                add_box("IW_CalfArmor" + suffix, (0.32 * side_value, 0.18, 0.79), (0.3, 0.24, 0.46), (0.0, 0.0, 0.0), edge_material, shin_bone, 0.045)
+                add_strut("IW_PistonOuter" + suffix, (0.48 * side_value, 0.12, 1.05), (0.48 * side_value, 0.12, 0.73), 0.05, armor_material, shin_bone, 12)
+                add_strut("IW_PistonInner" + suffix, (0.48 * side_value, 0.12, 0.73), (0.48 * side_value, 0.12, 0.44), 0.027, joint_material, shin_bone, 10)
+
+                add_joint("IW_Ankle" + suffix, (0.32 * side_value, 0.0, 0.39), (0.14, 0.14, 0.14), joint_material, foot_bone)
+                add_box("IW_Heel" + suffix, (0.32 * side_value, 0.13, 0.22), (0.34, 0.32, 0.23), (0.0, 0.0, 0.0), edge_material, foot_bone, 0.045)
+                add_box("IW_Foot" + suffix, (0.32 * side_value, -0.22, 0.18), (0.37, 0.55, 0.2), (0.04, 0.0, 0.0), armor_material, foot_bone, 0.05)
+                add_box("IW_Toe" + suffix, (0.32 * side_value, -0.52, 0.13), (0.3, 0.28, 0.13), (0.08, 0.0, 0.0), joint_material, foot_bone, 0.035)
+                add_strut("IW_HeelStabilizer" + suffix, (0.32 * side_value, 0.23, 0.18), (0.32 * side_value, 0.31, 0.56), 0.035, joint_material, foot_bone, 10)
+
+            # 各パーツを対応ボーンへ固定。自動ウェイトを使わないため装甲が潰れない。
+            for obj, bone_name in parts:
+                world_matrix = obj.matrix_world.copy()
+                obj.parent = rig_obj
+                obj.parent_type = 'BONE'
+                obj.parent_bone = bone_name
+                obj.matrix_world = world_matrix
+
+            if rig_obj.animation_data is None:
+                rig_obj.animation_data_create()
+            action = bpy.data.actions.new("IndustrialWalker_Walk")
+            rig_obj.animation_data.action = action
+
+            for pose_bone in rig_obj.pose.bones:
+                pose_bone.rotation_mode = 'XYZ'
+
+            import math
+
+            def set_rotation(bone_name, frame, x_angle, y_angle, z_angle):
+                pose_bone = rig_obj.pose.bones.get(bone_name)
+                if pose_bone is None:
+                    return
+                pose_bone.rotation_euler = (
+                    math.radians(x_angle),
+                    math.radians(y_angle),
+                    math.radians(z_angle)
+                )
+                pose_bone.keyframe_insert(data_path="rotation_euler", frame=frame)
+
+            walk_poses = [
+                (1, -24.0, 14.0, 24.0, 38.0, 20.0, -20.0, -3.0),
+                (9, 4.0, 42.0, -4.0, 12.0, 0.0, 0.0, 3.0),
+                (17, 24.0, 38.0, -24.0, 14.0, -20.0, 20.0, -3.0),
+                (25, -4.0, 12.0, 4.0, 42.0, 0.0, 0.0, 3.0),
+                (33, -24.0, 14.0, 24.0, 38.0, 20.0, -20.0, -3.0)
+            ]
+
+            for frame, thigh_l, shin_l, thigh_r, shin_r, arm_l, arm_r, pelvis_twist in walk_poses:
+                set_rotation("Thigh.L", frame, thigh_l, 0.0, 0.0)
+                set_rotation("Shin.L", frame, shin_l, 0.0, 0.0)
+                set_rotation("Foot.L", frame, -thigh_l * 0.35, 0.0, 0.0)
+                set_rotation("Thigh.R", frame, thigh_r, 0.0, 0.0)
+                set_rotation("Shin.R", frame, shin_r, 0.0, 0.0)
+                set_rotation("Foot.R", frame, -thigh_r * 0.35, 0.0, 0.0)
+                set_rotation("UpperArm.L", frame, arm_l, 0.0, -4.0)
+                set_rotation("Forearm.L", frame, 12.0, 0.0, 0.0)
+                set_rotation("UpperArm.R", frame, arm_r, 0.0, 4.0)
+                set_rotation("Forearm.R", frame, 12.0, 0.0, 0.0)
+                set_rotation("Pelvis", frame, 0.0, 0.0, pelvis_twist)
+                set_rotation("Chest", frame, 4.0, 0.0, -pelvis_twist * 0.65)
+                set_rotation("Head", frame, -2.0, 0.0, pelvis_twist * 0.2)
+
+            pelvis_bone = rig_obj.pose.bones.get("Pelvis")
+            bob_keys = [
+                (1, 0.0),
+                (5, 0.055),
+                (9, -0.025),
+                (13, 0.055),
+                (17, 0.0),
+                (21, 0.055),
+                (25, -0.025),
+                (29, 0.055),
+                (33, 0.0)
+            ]
+            if pelvis_bone is not None:
+                for frame, height_offset in bob_keys:
+                    pelvis_bone.location = (0.0, 0.0, height_offset)
+                    pelvis_bone.keyframe_insert(data_path="location", frame=frame)
+
+            context.scene.frame_start = 1
+            context.scene.frame_end = 33
+            context.scene.frame_set(1)
+
             bpy.ops.object.select_all(action='DESELECT')
-            
-            head_obj.select_set(True)
-            visor.select_set(True)
-            pipe1.select_set(True)
-            pipe2.select_set(True)
-            body_obj.select_set(True)
-            armor.select_set(True)
-            sh_l.select_set(True)
-            sh_r.select_set(True)
-            arm_l.select_set(True)
-            arm_r.select_set(True)
-            leg_l_1.select_set(True)
-            leg_l_2.select_set(True)
-            piston_l.select_set(True)
-            leg_r_1.select_set(True)
-            leg_r_2.select_set(True)
-            piston_r.select_set(True)
-            foot_l.select_set(True)
-            pin_l.select_set(True)
-            foot_r.select_set(True)
-            pin_r.select_set(True)
-            
-            context.view_layer.objects.active = body_obj
-            bpy.ops.object.join()
-            
-            char_mesh = body_obj
-            char_mesh.name = "RobotModel"
-            
-            char_mesh.location = cursor_loc
-            bpy.ops.object.transform_apply(location=True)
+            rig_obj.select_set(True)
+            context.view_layer.objects.active = rig_obj
 
-            # --- 7. ボーン（アーマチュア）の作成 ---
-            arm_data = bpy.data.armatures.new("RobotArmatureData")
-            rig_obj = bpy.data.objects.new("RobotRig", arm_data)
+            self.report({'INFO'}, "工業用メカを作成し、32フレームの歩行ループを設定しました。")
+
+        except Exception as e:
+            self.report({'ERROR'}, f"ロボットの追加に失敗しました: {str(e)}")
+            return {'CANCELLED'}
+
+        return {'FINISHED'}
+
+
+class MYADDON_OT_rig_selected_mesh(bpy.types.Operator):
+    bl_idname = "myaddon.myaddon_ot_rig_selected_mesh"
+    bl_label = "選択メッシュにボーンを自動挿入して走らせる"
+    bl_description = "選択したメッシュの高さや位置を自動解析し、ぴったり合うボーンを入れて走りアニメーションを設定します"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        mesh_obj = context.active_object
+        if mesh_obj is None or mesh_obj.type != 'MESH':
+            self.report({'WARNING'}, "メッシュオブジェクトを選択した状態で実行してください。")
+            return {'CANCELLED'}
+
+        if mesh_obj.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+
+        # 既存の同名リグをシーン全体から完全に削除・クリーンアップする (重複や古いリグの残留による表示バグを防止)
+        old_rig_name = mesh_obj.name + "_Rig"
+        for obj in list(bpy.data.objects):
+            if obj.name.startswith(old_rig_name):
+                # 子オブジェクトの親子関係を解除
+                for child in list(obj.children):
+                    child.parent = None
+                bpy.data.objects.remove(obj, do_unlink=True)
+
+        # 既存のアーマチュア関係をクリーンリセット (過去の変形をクリアして元のTポーズをスキャンする)
+        if mesh_obj.parent is not None and mesh_obj.parent.type == 'ARMATURE':
+            mesh_obj.parent = None
+        for mod in list(mesh_obj.modifiers):
+            if mod.type == 'ARMATURE':
+                mesh_obj.modifiers.remove(mod)
+
+        # 頂点の【ローカル】座標系リストの取得！ (オブジェクトの移動・回転・縮尺の影響を完全に排除)
+        verts = [v.co for v in mesh_obj.data.vertices]
+        if not verts:
+            self.report({'ERROR'}, "モデルの頂点データが取得できません。")
+            return {'CANCELLED'}
+
+        min_x = min(v.x for v in verts)
+        max_x = max(v.x for v in verts)
+        min_y = min(v.y for v in verts)
+        max_y = max(v.y for v in verts)
+        min_z = min(v.z for v in verts)
+        max_z = max(v.z for v in verts)
+
+        center_x = (min_x + max_x) / 2.0
+        center_y = (min_y + max_y) / 2.0
+        height = max_z - min_z
+        width = max_x - min_x
+
+        if height <= 0.01:
+            self.report({'ERROR'}, "モデルの高さが小さすぎます。")
+            return {'CANCELLED'}
+
+        # --- 1. 頂点分布から実際の関節座標をスマート自動推測 ---
+        # 腕のスキャン (X方向) - 胴体から十分に外側 (height * 0.12) にある頂点のみ
+        arm_height_min = min_z + height * 0.5
+        arm_height_max = min_z + height * 0.75
+        arm_verts = [v for v in verts if arm_height_min <= v.z <= arm_height_max]
+        
+        left_arm_verts = [v for v in arm_verts if v.x > (center_x + height * 0.12)]
+        if left_arm_verts:
+            l_min_x = min(v.x for v in left_arm_verts)
+            l_max_x = max(v.x for v in left_arm_verts)
+            
+            shoulder_x = l_min_x + (l_max_x - l_min_x) * 0.05
+            wrist_x = l_min_x + (l_max_x - l_min_x) * 0.82
+            elbow_x = (shoulder_x + wrist_x) / 2.0
+            
+            # リストが空でないか再確認して除算
+            if len(left_arm_verts) > 0:
+                arm_y = sum(v.y for v in left_arm_verts) / len(left_arm_verts)
+                arm_z = sum(v.z for v in left_arm_verts) / len(left_arm_verts)
+            else:
+                arm_y = center_y
+                arm_z = min_z + height * 0.62
+        else:
+            shoulder_x = center_x + height * 0.1
+            wrist_x = center_x + height * 0.45
+            elbow_x = (shoulder_x + wrist_x) / 2.0
+            arm_y = center_y
+            arm_z = min_z + height * 0.62
+
+        # 脚のスキャン (Z方向) - 胴体の幅の内側 (height * 0.18) にある頂点のみ。下がった手先の誤検出を防ぐ！
+        leg_height_max = min_z + height * 0.4
+        leg_verts = [v for v in verts if v.z <= leg_height_max]
+        
+        left_leg_verts = [v for v in leg_verts if (center_x + height * 0.02) < v.x <= (center_x + height * 0.18)]
+        if left_leg_verts:
+            leg_min_z = min(v.z for v in left_leg_verts)
+            leg_max_z = max(v.z for v in left_leg_verts)
+            
+            hip_z = leg_max_z - (leg_max_z - leg_min_z) * 0.1
+            ankle_z = leg_min_z + (leg_max_z - leg_min_z) * 0.1
+            knee_z = (hip_z + ankle_z) / 2.0
+            
+            # 左右の太さの中心X/Yを抽出
+            upper_leg = [v for v in left_leg_verts if v.z > knee_z]
+            if upper_leg:
+                leg_x = sum(v.x for v in upper_leg) / len(upper_leg)
+                leg_y = sum(v.y for v in upper_leg) / len(upper_leg)
+            else:
+                leg_x = center_x + height * 0.08
+                leg_y = center_y
+        else:
+            hip_z = min_z + height * 0.35
+            ankle_z = min_z + height * 0.06
+            knee_z = (hip_z + ankle_z) / 2.0
+            leg_x = center_x + height * 0.08
+            leg_y = center_y
+
+        try:
+            # --- 2. アーマチュアオブジェクトの新規作成 ---
+            arm_data = bpy.data.armatures.new(mesh_obj.name + "_ArmData")
+            rig_obj = bpy.data.objects.new(mesh_obj.name + "_Rig", arm_data)
             context.scene.collection.objects.link(rig_obj)
+            
+            # 重要：アーマチュアの位置・回転・縮尺（トランスフォーム行列）をメッシュと完全に同期させる！
+            # これにより、モデルに縮尺変更や位置ズレがあっても、骨格がおじさんに100%吸着します。
+            rig_obj.matrix_world = mesh_obj.matrix_world.copy()
             
             context.view_layer.objects.active = rig_obj
             bpy.ops.object.mode_set(mode='EDIT')
-            
+
+            # --- 3. 推測座標に基づいた2関節ボーンの定義と接続 ---
             spine = arm_data.edit_bones.new("Spine")
-            spine.head = (0.0, 0.0, 0.6)
-            spine.tail = (0.0, 0.0, 1.2)
+            spine.head = (center_x, center_y, hip_z)
+            spine.tail = (center_x, center_y, arm_z)
             
             head = arm_data.edit_bones.new("Head")
-            head.head = (0.0, 0.0, 1.2)
-            head.tail = (0.0, 0.0, 1.8)
+            head.head = (center_x, center_y, arm_z)
+            head.tail = (center_x, center_y, max_z)
             head.parent = spine
             
-            arm_l_bone = arm_data.edit_bones.new("Arm_L")
-            arm_l_bone.head = (0.1, 0.0, 1.1)
-            arm_l_bone.tail = (0.7, 0.0, 1.1)
-            arm_l_bone.parent = spine
+            # 左腕 (UpperArm, Forearm)
+            upper_arm_l = arm_data.edit_bones.new("UpperArm_L")
+            upper_arm_l.head = (shoulder_x, arm_y, arm_z)
+            upper_arm_l.tail = (elbow_x, arm_y, arm_z)
+            upper_arm_l.parent = spine
             
-            arm_r_bone = arm_data.edit_bones.new("Arm_R")
-            arm_r_bone.head = (-0.1, 0.0, 1.1)
-            arm_r_bone.tail = (-0.7, 0.0, 1.1)
-            arm_r_bone.parent = spine
+            forearm_l = arm_data.edit_bones.new("Forearm_L")
+            forearm_l.head = (elbow_x, arm_y, arm_z)
+            forearm_l.tail = (wrist_x, arm_y, arm_z)
+            forearm_l.parent = upper_arm_l
             
-            leg_l_bone = arm_data.edit_bones.new("Leg_L")
-            leg_l_bone.head = (0.18, 0.0, 0.6)
-            leg_l_bone.tail = (0.18, 0.0, 0.0)
+            # 右腕 (UpperArm, Forearm) - 対称化
+            upper_arm_r = arm_data.edit_bones.new("UpperArm_R")
+            upper_arm_r.head = (2.0 * center_x - shoulder_x, arm_y, arm_z)
+            upper_arm_r.tail = (2.0 * center_x - elbow_x, arm_y, arm_z)
+            upper_arm_r.parent = spine
             
-            leg_r_bone = arm_data.edit_bones.new("Leg_R")
-            leg_r_bone.head = (-0.18, 0.0, 0.6)
-            leg_r_bone.tail = (-0.18, 0.0, 0.0)
+            forearm_r = arm_data.edit_bones.new("Forearm_R")
+            forearm_r.head = (2.0 * center_x - elbow_x, arm_y, arm_z)
+            forearm_r.tail = (2.0 * center_x - wrist_x, arm_y, arm_z)
+            forearm_r.parent = upper_arm_r
+            
+            # 左脚 (Thigh, Shin)
+            thigh_l = arm_data.edit_bones.new("Thigh_L")
+            thigh_l.head = (leg_x, leg_y, hip_z)
+            thigh_l.tail = (leg_x, leg_y, knee_z)
+            
+            shin_l = arm_data.edit_bones.new("Shin_L")
+            shin_l.head = (leg_x, leg_y, knee_z)
+            shin_l.tail = (leg_x, leg_y, ankle_z)
+            shin_l.parent = thigh_l
+            
+            # 右脚 (Thigh, Shin) - 対称化
+            thigh_r = arm_data.edit_bones.new("Thigh_R")
+            thigh_r.head = (2.0 * center_x - leg_x, leg_y, hip_z)
+            thigh_r.tail = (2.0 * center_x - leg_x, leg_y, knee_z)
+            
+            shin_r = arm_data.edit_bones.new("Shin_R")
+            shin_r.head = (2.0 * center_x - leg_x, leg_y, knee_z)
+            shin_r.tail = (2.0 * center_x - leg_x, leg_y, ankle_z)
+            shin_r.parent = thigh_r
             
             bpy.ops.object.mode_set(mode='OBJECT')
-            
-            rig_obj.location = cursor_loc
-            bpy.ops.object.transform_apply(location=True)
 
+            # --- 4. 自動ウェイト親子付け ---
             bpy.ops.object.select_all(action='DESELECT')
-            char_mesh.select_set(True)
+            mesh_obj.select_set(True)
             rig_obj.select_set(True)
             context.view_layer.objects.active = rig_obj
             
             bpy.ops.object.parent_set(type='ARMATURE_AUTO')
 
-            # --- 8. 重厚な走りアニメーション作成 ---
+            # --- 5. 腕を曲げた走りアニメーション設定 ---
             if rig_obj.animation_data is None:
                 rig_obj.animation_data_create()
                 
-            action = bpy.data.actions.new("Player_Run")
+            action = bpy.data.actions.new("Custom_Run")
             rig_obj.animation_data.action = action
             
             for pb in rig_obj.pose.bones:
                 pb.rotation_mode = 'XYZ'
                 
             import math
-            # 少し深く前傾 (18度)
-            rad18 = math.radians(18)
-            rad35 = math.radians(35) # 腕は大きくスイング
-            rad40 = math.radians(40) # 脚も大きくスイング
+            rad10 = math.radians(10)
+            rad30 = math.radians(30)
+            rad45 = math.radians(45)
+            # 肘をしっかりと曲げた状態 (Z軸に90度回転)
+            rad90 = math.radians(90)
             
             keyframes = [
-                # Frame 0 (左脚後ろ、右脚前、左腕前、右腕後ろ)
-                ("Leg_L", 'X', 0, -rad40),
-                ("Leg_R", 'X', 0, rad40),
-                ("Arm_L", 'X', 0, rad35),
-                ("Arm_R", 'X', 0, -rad35),
-                ("Spine", 'X', 0, rad18),
+                # Frame 0 (左脚後ろ、右脚前、左腕前、右腕後ろ、肘は90度曲げキープ)
+                ("Thigh_L", 'X', 0, -rad30),
+                ("Shin_L", 'X', 0, rad45),
+                ("Thigh_R", 'X', 0, rad30),
+                ("Shin_R", 'X', 0, 0.0),
+                ("UpperArm_L", 'X', 0, rad45),
+                ("Forearm_L", 'Z', 0, rad90),
+                ("UpperArm_R", 'X', 0, -rad30),
+                ("Forearm_R", 'Z', 0, rad90),
+                ("Spine", 'X', 0, rad10),
                 
-                # Frame 6 (通過期)
-                ("Leg_L", 'X', 6, 0.0),
-                ("Leg_R", 'X', 6, 0.0),
-                ("Arm_L", 'X', 6, 0.0),
-                ("Arm_R", 'X', 6, 0.0),
+                # Frame 6
+                ("Thigh_L", 'X', 6, 0.0),
+                ("Shin_L", 'X', 6, rad10),
+                ("Thigh_R", 'X', 6, 0.0),
+                ("Shin_R", 'X', 6, rad10),
+                ("UpperArm_L", 'X', 6, 0.0),
+                ("Forearm_L", 'Z', 6, rad90),
+                ("UpperArm_R", 'X', 6, 0.0),
+                ("Forearm_R", 'Z', 6, rad90),
                 
                 # Frame 12 (左脚前、右脚後ろ、左腕後ろ、右腕前)
-                ("Leg_L", 'X', 12, rad40),
-                ("Leg_R", 'X', 12, -rad40),
-                ("Arm_L", 'X', 12, -rad35),
-                ("Arm_R", 'X', 12, rad35),
-                ("Spine", 'X', 12, rad18),
+                ("Thigh_L", 'X', 12, rad30),
+                ("Shin_L", 'X', 12, 0.0),
+                ("Thigh_R", 'X', 12, -rad30),
+                ("Shin_R", 'X', 12, rad45),
+                ("UpperArm_L", 'X', 12, -rad30),
+                ("Forearm_L", 'Z', 12, rad90),
+                ("UpperArm_R", 'X', 12, rad45),
+                ("Forearm_R", 'Z', 12, rad90),
+                ("Spine", 'X', 12, rad10),
                 
-                # Frame 18 (通過期)
-                ("Leg_L", 'X', 18, 0.0),
-                ("Leg_R", 'X', 18, 0.0),
-                ("Arm_L", 'X', 18, 0.0),
-                ("Arm_R", 'X', 18, 0.0),
+                # Frame 18
+                ("Thigh_L", 'X', 18, 0.0),
+                ("Shin_L", 'X', 18, rad10),
+                ("Thigh_R", 'X', 18, 0.0),
+                ("Shin_R", 'X', 18, rad10),
+                ("UpperArm_L", 'X', 18, 0.0),
+                ("Forearm_L", 'Z', 18, rad90),
+                ("UpperArm_R", 'X', 18, 0.0),
+                ("Forearm_R", 'Z', 18, rad90),
                 
                 # Frame 24
-                ("Leg_L", 'X', 24, -rad40),
-                ("Leg_R", 'X', 24, rad40),
-                ("Arm_L", 'X', 24, rad35),
-                ("Arm_R", 'X', 24, -rad35),
-                ("Spine", 'X', 24, rad18)
+                ("Thigh_L", 'X', 24, -rad30),
+                ("Shin_L", 'X', 24, rad45),
+                ("Thigh_R", 'X', 24, rad30),
+                ("Shin_R", 'X', 24, 0.0),
+                ("UpperArm_L", 'X', 24, rad45),
+                ("Forearm_L", 'Z', 24, rad90),
+                ("UpperArm_R", 'X', 24, -rad30),
+                ("Forearm_R", 'Z', 24, rad90),
+                ("Spine", 'X', 24, rad10)
             ]
             
             for bone_name, axis, frame, val in keyframes:
@@ -1182,11 +1546,12 @@ class MYADDON_OT_create_robot_character(bpy.types.Operator):
                     pb.rotation_euler[axis_idx] = val
                     pb.keyframe_insert(data_path="rotation_euler", index=axis_idx, frame=frame)
             
-            # 重量感のあるバウンド
-            for frame, val in [(0, 0.82), (6, 0.96), (12, 0.82), (18, 0.96), (24, 0.82)]:
+            # 高さ比例バウンド
+            bound_offset = height * 0.05
+            for frame, val_offset in [(0, 0.0), (6, bound_offset), (12, 0.0), (18, bound_offset), (24, 0.0)]:
                 pb = rig_obj.pose.bones.get("Spine")
                 if pb is not None:
-                    pb.location[2] = val - 0.85
+                    pb.location[2] = val_offset
                     pb.keyframe_insert(data_path="location", index=2, frame=frame)
             
             context.scene.frame_end = 24
@@ -1195,10 +1560,10 @@ class MYADDON_OT_create_robot_character(bpy.types.Operator):
             rig_obj.select_set(True)
             context.view_layer.objects.active = rig_obj
             
-            self.report({'INFO'}, "走るメカロボットを追加しました！スペースキーで走ります。")
+            self.report({'INFO'}, f"「{mesh_obj.name}」の関節位置を自動推測して骨をセットし、走りアニメーションを適用しました！")
             
         except Exception as e:
-            self.report({'ERROR'}, f"ロボットの追加に失敗しました: {str(e)}")
+            self.report({'ERROR'}, f"ボーン挿入に失敗しました: {str(e)}")
             return {'CANCELLED'}
 
         return {'FINISHED'}

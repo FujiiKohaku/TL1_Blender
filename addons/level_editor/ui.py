@@ -22,6 +22,7 @@ from .op_add import (
     MYADDON_OT_create_animated_character,
     MYADDON_OT_control_character,
     MYADDON_OT_create_robot_character,
+    MYADDON_OT_rig_selected_mesh,
 )
 from .op_export import (
     MYADDON_OT_export_scene,
@@ -93,14 +94,20 @@ class TOPBAR_MT_my_level_menu(bpy.types.Menu):
 
             self.layout.operator(
                 MYADDON_OT_create_robot_character.bl_idname,
-                text="走るメカロボットの追加",
+                text="工業用メカロボット（歩行）の追加",
                 icon='GHOST_ENABLED'
+            )
+
+            self.layout.operator(
+                MYADDON_OT_rig_selected_mesh.bl_idname,
+                text="選択メッシュにボーンを入れて走らせる",
+                icon='ARMATURE_DATA'
             )
 
             self.layout.operator(
                 MYADDON_OT_control_character.bl_idname,
                 text="キャラクターをキーボードで動かす",
-                icon='GAMEPAD'
+                icon='EVENT_W'
             )
 
             self.layout.operator(
