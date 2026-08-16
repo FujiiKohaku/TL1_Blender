@@ -45,6 +45,7 @@ from .op_add import (
     MYADDON_OT_create_animated_character,
     MYADDON_OT_control_character,
     MYADDON_OT_create_robot_character,
+    MYADDON_OT_rig_selected_mesh,
 )
 from .op_export import MYADDON_OT_export_scene, MYADDON_OT_export_scene_json
 from .ui import TOPBAR_MT_my_level_menu, OBJECT_PT_level_editor
@@ -101,6 +102,7 @@ classes = (
     MYADDON_OT_create_animated_character,
     MYADDON_OT_control_character,
     MYADDON_OT_create_robot_character,
+    MYADDON_OT_rig_selected_mesh,
     MYADDON_OT_export_scene,
     MYADDON_OT_export_scene_json,
     TOPBAR_MT_my_level_menu,
